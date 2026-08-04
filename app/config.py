@@ -29,7 +29,7 @@ if platform.system() == "Windows":
         pass
 
 APP_NAME = "MDI AutoLogin"
-APP_VERSION = "0.1.6"  # Update this when releasing new versions
+APP_VERSION = "0.1.7"  # Update this when releasing new versions
 DEVELOPER_NAME = "Pawas Aggarwal"  # Update with your name/username
 SERVICE_NAME = "MDI_AutoLogin"
 DEFAULT_SSID = "MDI"
@@ -53,11 +53,11 @@ def load_config():
         "ssid": DEFAULT_SSID,
         "username": "",
         "login_url": "https://172.16.16.16/24online/servlet/E24onlineHTTPClient",
-        "base_interval": 5,
+        "base_interval": 3,
         "retry_wait": 3,
         "post_timeout": 8,
-        "post_grace_s": 6,
-        "post_probe_delay_s": 1.5,
+        "post_grace_s": 2,
+        "post_probe_delay_s": 0.3,
         "settle_max": 10,
         "settle_step": 0.5,
         "first_run": True,
@@ -73,10 +73,10 @@ def load_config():
         "login_error_patterns": {
             "quota_exceeded": r"\b(quota|data\s*quota|usage\s*quota)\b(?:(?!\bnot\b|\bremaining\b).){0,80}\b(exceed(?:ed)?|exhaust(?:ed)?|over(?:\s*limit)?)\b",
             "too_many_devices": r"\b(max(?:imum)?|too\s*many|simultaneous)\b.{0,40}\b(login|device|session)s?\b",
-            "bad_credentials": "(invalid|incorrect).*?(user|id|credential|password)|authentication\\s*failed",
-            "account_expired": "(expired|inactive|blocked)",
-            "already_logged_in": "(already\\s*logged\\s*in|session\\s*exists)",
-            "idle_timeout": "(idle\\s*time(?:out)?|session\\s*timed\\s*out)",
+            "bad_credentials": r"(invalid|incorrect).*?(user|id|credential|password)|authentication\s*failed",
+            "account_expired": r"(expired|inactive|blocked)",
+            "already_logged_in": r"(already\s*logged\s*in|session\s*exists)",
+            "idle_timeout": r"(idle\s*time(?:out)?|session\s*timed\s*out)",
         },
     }
 

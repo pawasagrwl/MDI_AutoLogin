@@ -96,65 +96,61 @@ if SYSTEM == "Windows":
 
     WLAN_NOTIFICATION_CALLBACK = WINFUNCTYPE(None, POINTER(WLAN_NOTIFICATION_DATA), c_void_p)
 
+    class _WindowsWifiWatcher(threading.Thread):
+        def __init__(self, bus: NetworkEventBus):
+            super().__init__(name="wifi-events", daemon=True)
+            self.bus = bus
+            self._stop = threading.Event()
+            self._callback = None
+            self._handle = wintypes.HANDLE()
 
-class _WindowsWifiWatcher(threading.Thread):
-    def __init__(self, bus: NetworkEventBus):
-        super().__init__(name="wifi-events", daemon=True)
-        self.bus = bus
-        self._stop = threading.Event()
-        self._callback = None
-        self._handle = wintypes.HANDLE()
+        def run(self):
+            negotiated = wintypes.DWORD()
+            rc = wlanapi.WlanOpenHandle(2, None, ctypes.byref(negotiated), ctypes.byref(self._handle))
+            if rc != 0:
+                log.warning("WlanOpenHandle failed (rc=%s)", rc)
+                return
 
-    def run(self):
-        if SYSTEM != "Windows":
-            return
-
-        negotiated = wintypes.DWORD()
-        rc = wlanapi.WlanOpenHandle(2, None, ctypes.byref(negotiated), ctypes.byref(self._handle))
-        if rc != 0:
-            log.warning("WlanOpenHandle failed (rc=%s)", rc)
-            return
-
-        self._callback = WLAN_NOTIFICATION_CALLBACK(self._handle_notification)
-        rc = wlanapi.WlanRegisterNotification(
-            self._handle,
-            WLAN_NOTIFICATION_SOURCE_ACM,
-            False,
-            self._callback,
-            None,
-            None,
-            None,
-        )
-        if rc != 0:
-            log.warning("WlanRegisterNotification failed (rc=%s)", rc)
-            wlanapi.WlanCloseHandle(self._handle, None)
-            return
-
-        log.info("Wi-Fi watcher started.")
-        try:
-            while not self._stop.wait(0.5):
-                pass
-        finally:
-            wlanapi.WlanRegisterNotification(
+            self._callback = WLAN_NOTIFICATION_CALLBACK(self._handle_notification)
+            rc = wlanapi.WlanRegisterNotification(
                 self._handle,
-                WLAN_NOTIFICATION_SOURCE_NONE,
+                WLAN_NOTIFICATION_SOURCE_ACM,
                 False,
-                None,
+                self._callback,
                 None,
                 None,
                 None,
             )
-            wlanapi.WlanCloseHandle(self._handle, None)
-            log.info("Wi-Fi watcher stopped.")
+            if rc != 0:
+                log.warning("WlanRegisterNotification failed (rc=%s)", rc)
+                wlanapi.WlanCloseHandle(self._handle, None)
+                return
 
-    def stop(self):
-        self._stop.set()
+            log.info("Wi-Fi watcher started.")
+            try:
+                while not self._stop.wait(0.5):
+                    pass
+            finally:
+                wlanapi.WlanRegisterNotification(
+                    self._handle,
+                    WLAN_NOTIFICATION_SOURCE_NONE,
+                    False,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                wlanapi.WlanCloseHandle(self._handle, None)
+                log.info("Wi-Fi watcher stopped.")
 
-    def _handle_notification(self, data_ptr, _context):
-        if not data_ptr:
-            return
-        data = data_ptr.contents
-        if data.NotificationCode == WLAN_NOTIFICATION_ACM_CONNECTION_COMPLETE:
-            self.bus.publish("connected")
-        elif data.NotificationCode == WLAN_NOTIFICATION_ACM_DISCONNECTED:
-            self.bus.publish("disconnected")
+        def stop(self):
+            self._stop.set()
+
+        def _handle_notification(self, data_ptr, _context):
+            if not data_ptr:
+                return
+            data = data_ptr.contents
+            if data.NotificationCode == WLAN_NOTIFICATION_ACM_CONNECTION_COMPLETE:
+                self.bus.publish("connected")
+            elif data.NotificationCode == WLAN_NOTIFICATION_ACM_DISCONNECTED:
+                self.bus.publish("disconnected")

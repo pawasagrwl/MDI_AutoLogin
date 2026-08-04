@@ -172,7 +172,7 @@ class SettingsWindow:
         ssid = self.ent_ssid.get().strip() or DEFAULT_SSID
         user = self.ent_user.get().strip()
         pwd = self.ent_pwd.get()
-        url = self.ent_url.get().strip() or "https://172.16.16.16/24online/servlet/E24online/servlet/E24onlineHTTPClient"
+        url = self.ent_url.get().strip() or "https://172.16.16.16/24online/servlet/E24onlineHTTPClient"
 
         if not user or not pwd:
             msg_error(APP_NAME, "Please enter username and password.")

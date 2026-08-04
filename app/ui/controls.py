@@ -1,5 +1,5 @@
 # ui/controls.py
-import sys, os, webbrowser, logging, time
+import sys, os, webbrowser, logging, time, threading
 import tkinter as tk
 from tkinter import ttk
 from .settings_window import SettingsWindow
@@ -236,33 +236,41 @@ class ControlPanel:
         if not user or not pwd:
             msg_info(APP_NAME, "Set username/password in Settings first.")
             return
-        if online_now():
-            self._set_status_color("#28a745")
-            msg_info(APP_NAME, "Already online.")
-            return
-        if not target_network_available(cfg):
-            self._set_status_color("#FFA000")
-            msg_info(APP_NAME, f"Not on {cfg['ssid']} yet.")
-            return
-        diag = login_with_diagnostics(cfg, user, pwd)
-        time.sleep(float(cfg.get("post_probe_delay_s", 1.5)))
-        settled = settle_until_online(cfg["settle_max"], cfg["settle_step"])
-        if settled or diag.get("ok"):
-            self._set_status_color("#28a745" if settled else "#FFA000")
-            msg_info(APP_NAME, "Login successful." + (" Online." if settled else " Waiting for portal…"))
-        else:
-            reason = diag.get("reason_code","unknown")
-            text = diag.get("reason_text","Unknown")
-            if reason == "already_logged_in":
-                self._set_status_color("#28a745")
-                msg_info(APP_NAME, "Portal reports you are already logged in.")
-            elif reason in {"quota_exceeded","too_many_devices","account_expired","bad_credentials"}:
-                self._set_status_color("#E53935")
-                msg_error(APP_NAME, f"Login blocked: {text}")
-            else:
-                self._set_status_color("#FFA000")
-                msg_info(APP_NAME, f"Login not finalized: {text}")
-        self._refresh_log()
+
+        def _do_login():
+            try:
+                if online_now():
+                    self.root.after(0, lambda: self._set_status_color("#28a745"))
+                    msg_info(APP_NAME, "Already online.")
+                    return
+                if not target_network_available(cfg):
+                    self.root.after(0, lambda: self._set_status_color("#FFA000"))
+                    msg_info(APP_NAME, f"Not on {cfg['ssid']} yet.")
+                    return
+                diag = login_with_diagnostics(cfg, user, pwd)
+                time.sleep(float(cfg.get("post_probe_delay_s", 1.5)))
+                settled = settle_until_online(cfg["settle_max"], cfg["settle_step"])
+                if settled or diag.get("ok"):
+                    color = "#28a745" if settled else "#FFA000"
+                    self.root.after(0, lambda: self._set_status_color(color))
+                    msg_info(APP_NAME, "Login successful." + (" Online." if settled else " Waiting for portal…"))
+                else:
+                    reason = diag.get("reason_code","unknown")
+                    text = diag.get("reason_text","Unknown")
+                    if reason == "already_logged_in":
+                        self.root.after(0, lambda: self._set_status_color("#28a745"))
+                        msg_info(APP_NAME, "Portal reports you are already logged in.")
+                    elif reason in {"quota_exceeded","too_many_devices","account_expired","bad_credentials"}:
+                        self.root.after(0, lambda: self._set_status_color("#E53935"))
+                        msg_error(APP_NAME, f"Login blocked: {text}")
+                    else:
+                        self.root.after(0, lambda: self._set_status_color("#FFA000"))
+                        msg_info(APP_NAME, f"Login not finalized: {text}")
+                self.root.after(0, self._refresh_log)
+            except Exception as e:
+                log.exception("Manual login error: %s", e)
+
+        threading.Thread(target=_do_login, daemon=True).start()
 
     def _open_settings(self):
         SettingsWindow(self.root, first_run=False)
@@ -300,30 +308,46 @@ class ControlPanel:
         except Exception: pass
 
     def _refresh_status(self):
-        online = online_now()
-        captive = portal_intercept_present() or connected_to_target(self.cfg)
+        def _do_refresh():
+            try:
+                online = online_now()
+                captive = portal_intercept_present() or connected_to_target(self.cfg)
+            except Exception:
+                online = False
+                captive = False
 
-        if online:
-            color = "#28a745"; state = "Online"
-        elif captive:
-            color = "#FFA000"; state = "Captive portal"
-        else:
-            color = "#999999"; state = "Not connected"
+            def _update_ui():
+                try:
+                    if not self.root.winfo_exists():
+                        return
+                except Exception:
+                    return
 
-        # Badges
-        ssid = self.cfg.get('ssid', DEFAULT_SSID)
-        user_txt = self.cfg.get('username','') or "(not set)"
-        running = self.tray_app.worker is not None and self.tray_app.worker.running
+                if online:
+                    color = "#28a745"; state = "Online"
+                elif captive:
+                    color = "#FFA000"; state = "Captive portal"
+                else:
+                    color = "#999999"; state = "Not connected"
 
-        self._set_badge(self.lbl_net,   f"SSID: {ssid}", "#3b82f6" if (captive or online) else "#999999")
-        self._set_badge(self.lbl_user,  f"User: {user_txt}", "#e0e0e0")
-        self._set_badge(self.lbl_auto,  f"Auto-login: {'Running' if running else 'Stopped'}", "#10b981" if running else "#9e9e9e")
-        self._set_badge(self.lbl_state, f"{state}", color)
+                # Badges
+                ssid = self.cfg.get('ssid', DEFAULT_SSID)
+                user_txt = self.cfg.get('username','') or "(not set)"
+                running = self.tray_app.worker is not None and self.tray_app.worker.running
 
-        try:
-            self.btn_toggle.config(text=self._toggle_text())
-        except Exception:
-            pass
+                self._set_badge(self.lbl_net,   f"SSID: {ssid}", "#3b82f6" if (captive or online) else "#999999")
+                self._set_badge(self.lbl_user,  f"User: {user_txt}", "#e0e0e0")
+                self._set_badge(self.lbl_auto,  f"Auto-login: {'Running' if running else 'Stopped'}", "#10b981" if running else "#9e9e9e")
+                self._set_badge(self.lbl_state, f"{state}", color)
+
+                try:
+                    self.btn_toggle.config(text=self._toggle_text())
+                except Exception:
+                    pass
+
+            self.root.after(0, _update_ui)
+
+        threading.Thread(target=_do_refresh, daemon=True).start()
 
     def _refresh_log(self):
         try:

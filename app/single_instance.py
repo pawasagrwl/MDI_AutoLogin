@@ -56,7 +56,7 @@ def _create_mutex() -> Optional[ctypes.wintypes.HANDLE]:
         return None
 
 
-def _release_mutex(mutex_handle: ctypes.wintypes.HANDLE):
+def _release_mutex(mutex_handle: Optional[object]):
     """Release the mutex handle."""
     if not IS_WINDOWS or not mutex_handle:
         return

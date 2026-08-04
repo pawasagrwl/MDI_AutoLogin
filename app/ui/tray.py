@@ -89,26 +89,33 @@ class TrayApp:
         if not user or not pwd:
             msg_info(APP_NAME, "Please set username/password in Settings first.")
             return
-        if online_now():
-            msg_info(APP_NAME, "Already online.")
-            return
-        if not target_network_available(cfg):
-            msg_info(APP_NAME, f"Not on {cfg['ssid']} yet.")
-            return
 
-        diag = login_with_diagnostics(cfg, user, pwd)
-        time.sleep(float(cfg.get("post_probe_delay_s", 1.5)))
-        settled = settle_until_online(cfg["settle_max"], cfg["settle_step"])
-        if settled or diag.get("ok"):
-            msg_info(APP_NAME, "Login successful." + (" Online." if settled else " Waiting for portal…"))
-            return
+        def _do_login():
+            try:
+                if online_now():
+                    msg_info(APP_NAME, "Already online.")
+                    return
+                if not target_network_available(cfg):
+                    msg_info(APP_NAME, f"Not on {cfg['ssid']} yet.")
+                    return
 
-        reason = diag.get("reason_code", "unknown")
-        text = diag.get("reason_text", "Unknown")
-        if reason == "already_logged_in":
-            msg_info(APP_NAME, "Portal reports you are already logged in.")
-        else:
-            msg_error(APP_NAME, f"Login failed: {text}")
+                diag = login_with_diagnostics(cfg, user, pwd)
+                time.sleep(float(cfg.get("post_probe_delay_s", 1.5)))
+                settled = settle_until_online(cfg["settle_max"], cfg["settle_step"])
+                if settled or diag.get("ok"):
+                    msg_info(APP_NAME, "Login successful." + (" Online." if settled else " Waiting for portal…"))
+                    return
+
+                reason = diag.get("reason_code", "unknown")
+                text = diag.get("reason_text", "Unknown")
+                if reason == "already_logged_in":
+                    msg_info(APP_NAME, "Portal reports you are already logged in.")
+                else:
+                    msg_error(APP_NAME, f"Login failed: {text}")
+            except Exception as e:
+                log.exception("Tray manual login error: %s", e)
+
+        threading.Thread(target=_do_login, daemon=True).start()
 
     def open_settings(self, _=None):
         def _open():

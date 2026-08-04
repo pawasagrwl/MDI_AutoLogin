@@ -2,7 +2,8 @@
 import logging
 import os
 import platform
-import plistlib
+if platform.system() == "Darwin":
+    import plistlib
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +24,8 @@ if IS_WINDOWS:
 
 
 # near the top
-import ctypes
+if IS_WINDOWS:
+    import ctypes
 
 
 def is_admin() -> bool:
@@ -226,7 +228,7 @@ def _resume_target_for(flag: str) -> Optional[str]:
     return None
 
 
-if "--elevate-autostart" in sys.argv:
+if IS_WINDOWS and "--elevate-autostart" in sys.argv:
     resume_target = _resume_target_for("--elevate-autostart")
     success = enable_startup(current_executable(), prefer_task=True)
     if success:
@@ -237,7 +239,7 @@ if "--elevate-autostart" in sys.argv:
         LOG.error("Elevated helper could not register startup.")
     sys.exit(0)
 
-if "--disable-autostart" in sys.argv:
+if IS_WINDOWS and "--disable-autostart" in sys.argv:
     resume_target = _resume_target_for("--disable-autostart")
     success = disable_startup()
     if success:
@@ -246,4 +248,4 @@ if "--disable-autostart" in sys.argv:
             ctypes.windll.shell32.ShellExecuteW(None, "open", resume_target, "", None, 1)
     else:
         LOG.error("Elevated helper could not disable startup.")
-    sys.exit(0)
+    sys.exit(0)

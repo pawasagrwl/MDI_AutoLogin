@@ -1,46 +1,86 @@
-# Build artifacts
-app/build/
-app/dist/
-# Ignore auto-generated spec files, but keep build/build.spec
-*.spec
-!build/build.spec
-*.pyc
+# ===== Python =====
 __pycache__/
-
-# Python
 *.py[cod]
 *$py.class
 *.so
 .Python
 *.egg-info/
 .eggs/
+*.egg
+.installed.cfg
+MANIFEST
 
-# IDE
+# ===== Virtual Environments =====
+.env
+.venv
+env/
+venv/
+ENV/
+
+# ===== PyInstaller =====
+# Ignore all .spec files except the committed build spec
+*.spec
+!build/build.spec
+
+# ===== Build Output =====
+# PyInstaller build artifacts (large intermediate files)
+build/MDI_AutoLogin/
+build/build/
+# Distribution output (compiled executables)
+dist/
+app/build/
+app/dist/
+# Old customtkinter build script (not used by current codebase)
+build.py
+
+# ===== Logs =====
+*.log
+
+# ===== IDE =====
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
 
-# OS
+# ===== OS =====
 .DS_Store
 Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
 
-# Logs
-*.log
-
-# Test artifacts
+# ===== Test Artifacts =====
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 .tox/
+.nox/
 *.cover
+*.py,cover
 .hypothesis/
 
-# Archive (old code - keep in repo but ignore compiled files)
-archive/__pycache__/
-archive/*.pyc
+# ===== WIP UI Experiments (customtkinter-based, not the active codebase) =====
+app/consumer_ui/
+app/modern_ui/
 
-# others
-release.bat
-release.pst1
-CHECKLIST.md
+# ===== Type Checking / Linting =====
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+pyrightconfig.json
+
+# ===== Misc =====
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp

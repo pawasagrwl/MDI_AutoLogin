@@ -6,12 +6,13 @@ import time
 
 from config import CONFIG_PATH, get_password, load_config
 from net import (
+    check_network_status,
     connected_to_target,
     login_with_diagnostics,
     online_now,
     portal_intercept_present,
     settle_until_online,
-    target_network_available,  # new import
+    target_network_available,
 )
 from net_events import get_event_bus
 
@@ -119,13 +120,12 @@ class AutoLoginWorker(threading.Thread):
                 cfg = self.cfg
                 now = time.time()
 
+                on, capt = check_network_status()
                 if self.cooldown_until and now < self.cooldown_until:
-                    self._log_once_per_state(online_now(), portal_intercept_present())
+                    self._log_once_per_state(on, capt)
                     self._wait_with_event(3.0)
                     continue
 
-                on = online_now()
-                capt = portal_intercept_present()
                 on_target = target_network_available(cfg)
 
                 self._log_once_per_state(on, capt if on_target else False)

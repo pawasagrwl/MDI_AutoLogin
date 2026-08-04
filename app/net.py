@@ -152,6 +152,21 @@ def portal_intercept_present() -> bool:
         return True
 
 
+def check_network_status() -> Tuple[bool, bool]:
+    """
+    Evaluates current connectivity using a single HTTP probe.
+    Returns (is_online, is_captive).
+    """
+    try:
+        r = _probe()
+        redirected = r.url != _PROBE_URL
+        captive_markers = ("172.16." in r.url) or ("24online" in r.text.lower())
+        is_online = (r.status_code == 204) and not redirected and not captive_markers
+        return is_online, not is_online
+    except Exception:
+        return False, True
+
+
 def connected_to_target(cfg) -> bool:
     return target_network_available(cfg) or portal_intercept_present()
 

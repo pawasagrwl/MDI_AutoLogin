@@ -40,13 +40,24 @@ def app_dir() -> Path:
     p.mkdir(parents=True, exist_ok=True)
     return p
 
-CONFIG_PATH = app_dir() / "config.json"
-LOG_PATH = app_dir() / "mdi_autologin.log"
+def get_config_path() -> Path:
+    return app_dir() / "config.json"
+
+def get_log_path() -> Path:
+    return app_dir() / "mdi_autologin.log"
+
+def __getattr__(name: str):
+    if name == "CONFIG_PATH":
+        return get_config_path()
+    if name == "LOG_PATH":
+        return get_log_path()
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
 
 def load_config():
-    if CONFIG_PATH.exists():
+    cfg_path = get_config_path()
+    if cfg_path.exists():
         try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            return json.loads(cfg_path.read_text(encoding="utf-8"))
         except Exception:
             pass
     return {
@@ -81,7 +92,7 @@ def load_config():
     }
 
 def save_config(cfg):
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    get_config_path().write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 def get_password(username: str) -> str:
     if not username:
@@ -115,13 +126,14 @@ def set_autostart(enable: bool, exe_path: str = "") -> bool:
 def setup_logger():
     lg = logging.getLogger("mdi")
     lg.setLevel(logging.INFO)
+    log_p = get_log_path()
     if not any(isinstance(h, RotatingFileHandler) for h in lg.handlers):
-        fh = RotatingFileHandler(LOG_PATH, maxBytes=512 * 1024, backupCount=3, encoding="utf-8", delay=True)
+        fh = RotatingFileHandler(log_p, maxBytes=512 * 1024, backupCount=3, encoding="utf-8", delay=True)
         fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         lg.addHandler(fh)
     if not any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in lg.handlers):
         sh = logging.StreamHandler(sys.stdout)
         sh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         lg.addHandler(sh)
-    lg.info("Log file: %s", LOG_PATH)
+    lg.info("Log file: %s", log_p)
     return lg

@@ -43,7 +43,8 @@ class AutoLoginWorker(threading.Thread):
 
     def _config_mtime(self) -> float:
         try:
-            return CONFIG_PATH.stat().st_mtime
+            import config
+            return config.CONFIG_PATH.stat().st_mtime
         except FileNotFoundError:
             return 0.0
 

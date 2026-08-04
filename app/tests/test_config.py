@@ -5,13 +5,12 @@ import json
 from pathlib import Path
 import pytest
 from unittest.mock import patch, mock_open
-
+import config
 from config import (
     load_config,
     save_config,
     get_password,
     set_password,
-    CONFIG_PATH,
     DEFAULT_SSID,
 )
 
@@ -19,30 +18,30 @@ from config import (
 def test_load_config_defaults(temp_config_dir):
     """Test that load_config returns defaults when no config exists"""
     # Ensure config file doesn't exist
-    if CONFIG_PATH.exists():
-        CONFIG_PATH.unlink()
+    if config.CONFIG_PATH.exists():
+        config.CONFIG_PATH.unlink()
     
-    config = load_config()
-    assert config["ssid"] == DEFAULT_SSID
-    assert config["username"] == ""
-    assert "login_url" in config
-    assert "retry" in config
-    assert config["first_run"] is True
+    cfg = load_config()
+    assert cfg["ssid"] == DEFAULT_SSID
+    assert cfg["username"] == ""
+    assert "login_url" in cfg
+    assert "retry" in cfg
+    assert cfg["first_run"] is True
 
 
 def test_load_config_from_file(temp_config_dir, sample_config):
     """Test loading config from existing file"""
-    CONFIG_PATH.write_text(json.dumps(sample_config), encoding="utf-8")
-    config = load_config()
-    assert config["ssid"] == sample_config["ssid"]
-    assert config["username"] == sample_config["username"]
+    config.CONFIG_PATH.write_text(json.dumps(sample_config), encoding="utf-8")
+    cfg = load_config()
+    assert cfg["ssid"] == sample_config["ssid"]
+    assert cfg["username"] == sample_config["username"]
 
 
 def test_save_config(temp_config_dir, sample_config):
     """Test saving config to file"""
     save_config(sample_config)
-    assert CONFIG_PATH.exists()
-    loaded = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    assert config.CONFIG_PATH.exists()
+    loaded = json.loads(config.CONFIG_PATH.read_text(encoding="utf-8"))
     assert loaded["ssid"] == sample_config["ssid"]
 
 
@@ -73,28 +72,28 @@ def test_set_password_empty_username(mock_keyring):
 
 def test_load_config_invalid_json(temp_config_dir):
     """Test loading config with invalid JSON"""
-    CONFIG_PATH.write_text("invalid json {", encoding="utf-8")
-    config = load_config()
+    config.CONFIG_PATH.write_text("invalid json{", encoding="utf-8")
+    cfg = load_config()
     # Should return defaults when JSON is invalid
-    assert config["ssid"] == DEFAULT_SSID
-    assert config["first_run"] is True
+    assert cfg["ssid"] == DEFAULT_SSID
+    assert cfg["first_run"] is True
 
 
 def test_load_config_missing_keys(temp_config_dir):
     """Test loading config with missing keys (returns JSON as-is, doesn't merge)"""
     partial_config = {"ssid": "CustomSSID"}
-    CONFIG_PATH.write_text(json.dumps(partial_config), encoding="utf-8")
-    config = load_config()
-    assert config["ssid"] == "CustomSSID"
+    config.CONFIG_PATH.write_text(json.dumps(partial_config), encoding="utf-8")
+    cfg = load_config()
+    assert cfg["ssid"] == "CustomSSID"
     # Note: load_config doesn't merge with defaults, it returns JSON as-is
     # So missing keys won't be filled in
-    assert "username" not in config or config.get("username") == ""  # May or may not be present
+    assert "username" not in cfg or cfg.get("username") == ""  # May or may not be present
 
 
 def test_save_config_preserves_all_keys(temp_config_dir, sample_config):
     """Test that save_config preserves all keys"""
     save_config(sample_config)
-    loaded = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    loaded = json.loads(config.CONFIG_PATH.read_text(encoding="utf-8"))
     assert loaded.keys() == sample_config.keys()
 
 

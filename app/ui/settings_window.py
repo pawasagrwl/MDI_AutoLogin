@@ -1,256 +1,225 @@
 # ui/settings_window.py
-import logging
-import os
-import sys
-import tkinter as tk
-from tkinter import ttk
+"""Settings: credentials (explicit Save), two instant switches, and an Advanced section.
 
+Administrator rights (UAC) are only requested when Start with Windows is actually
+switched; saving credentials never needs them.
+"""
+import logging
+import sys
+from typing import Callable, Optional
+
+import customtkinter as ctk
+
+import startup
+from accounts import rename_active
 from config import (
     APP_NAME,
     APP_VERSION,
-    DEVELOPER_NAME,
+    DEFAULT_LOGIN_URL,
     DEFAULT_SSID,
+    DEVELOPER_NAME,
     get_password,
-    is_autostart_enabled,
     load_config,
     save_config,
-    set_autostart,
     set_password,
 )
-import startup
-from .messages import ask_yes_no, msg_error, msg_info
-from .theme import apply_theme
+from startup_choice import startup_action
+
+from .messages import ask_yes_no
+from .theme import DIVIDER, LEVEL_COLORS, MUTED_TEXT, SURFACE, TEXT, TILE
 
 log = logging.getLogger("mdi.settings")
 
+DISCLAIMER = (
+    "The developer is not responsible for any consequences of using this app. It uses no external "
+    "resources and the source code is open; you are responsible for using and sharing it."
+)
+ELEVATE_ENABLE = (
+    "Starting with Windows needs administrator permission.\n\n"
+    "Windows will ask you to confirm. Choose No to use a simpler startup entry instead."
+)
+ELEVATE_DISABLE = (
+    "Removing the Start-with-Windows task needs administrator permission.\n\n"
+    "Windows will ask you to confirm."
+)
 
-class SettingsWindow:
-    def __init__(self, parent_root, first_run=False):
+
+class SettingsWindow(ctk.CTkToplevel):
+    def __init__(self, master, *, first_run: bool = False, on_saved: Optional[Callable[[], None]] = None):
+        super().__init__(master, fg_color=SURFACE)
         self.first_run = first_run
-        self.root = tk.Toplevel(parent_root)
-        self.root.title(f"{APP_NAME} v{APP_VERSION} — {'Welcome' if first_run else 'Settings'}")
-        self.root.geometry("420x400")
-        self.root.resizable(False, False)
-
+        self.on_saved = on_saved
+        self.title("Welcome to MDI AutoLogin" if first_run else "Settings")
+        self.resizable(False, False)
         cfg = load_config()
-        apply_theme(self.root, cfg.get("dark_mode", False))
+        f_small = ctk.CTkFont(size=11)
+        f_body = ctk.CTkFont(size=13)
+        pad = dict(padx=16)
 
-        # Disclaimer notice at the top
-        disclaimer_frame = ttk.Frame(self.root, padding=(12, 8, 12, 8))
-        disclaimer_frame.pack(fill="x", pady=(0, 4))
-        disclaimer_text = (
-            "⚠️ DISCLAIMER: The developer is not responsible for any consequences of using this app. "
-            "While this app uses no external resources from your PC and the source code is open, "
-            "you are solely responsible for using and sharing this application."
-        )
-        disclaimer_label = tk.Label(
-            disclaimer_frame,
-            text=disclaimer_text,
-            font=("Segoe UI", 8),
-            fg="#d32f2f" if not cfg.get("dark_mode", False) else "#ff6b6b",
-            bg=self.root.cget("background"),
-            wraplength=380,
-            justify="left",
-            anchor="w"
-        )
-        disclaimer_label.pack(fill="x", anchor="w")
+        if first_run:
+            ctk.CTkLabel(self, text="Enter your MDI Wi-Fi login once; the app does the rest.",
+                         font=f_body, anchor="w").pack(fill="x", pady=(14, 4), **pad)
+            ctk.CTkLabel(self, text=DISCLAIMER, font=f_small, text_color=LEVEL_COLORS["red"]["subtext"],
+                         wraplength=300, justify="left", anchor="w").pack(fill="x", pady=(0, 6), **pad)
 
-        frm = ttk.Frame(self.root, padding=12)
-        frm.pack(fill="both", expand=True)
-        frm.grid_columnconfigure(1, weight=1)
-
-        ttk.Label(frm, text="Wi-Fi SSID:").grid(row=0, column=0, sticky="w")
-        self.ent_ssid = ttk.Entry(frm, width=38)
-        self.ent_ssid.insert(0, cfg.get("ssid", DEFAULT_SSID))
-        self.ent_ssid.grid(row=0, column=1, sticky="we")
-
-        ttk.Label(frm, text="Login URL:").grid(row=1, column=0, sticky="w", pady=(8, 0))
-        self.ent_url = ttk.Entry(frm, width=38)
-        self.ent_url.insert(0, cfg.get("login_url", "https://172.16.16.16/24online/servlet/E24onlineHTTPClient"))
-        self.ent_url.grid(row=1, column=1, sticky="we", pady=(8, 0))
-
-        ttk.Label(frm, text="Username:").grid(row=2, column=0, sticky="w", pady=(8, 0))
-        self.ent_user = ttk.Entry(frm, width=38)
+        # ---- credentials ----
+        ctk.CTkLabel(self, text="Username", font=f_small, text_color=MUTED_TEXT, anchor="w").pack(
+            fill="x", pady=(12, 0), **pad)
+        self.ent_user = ctk.CTkEntry(self, width=300, font=f_body)
         self.ent_user.insert(0, cfg.get("username", ""))
-        self.ent_user.grid(row=2, column=1, sticky="we", pady=(8, 0))
-
-        ttk.Label(frm, text="Password:").grid(row=3, column=0, sticky="w", pady=(8, 0))
-        row = ttk.Frame(frm)
-        row.grid(row=3, column=1, sticky="we", pady=(8, 0))
-        self.ent_pwd = ttk.Entry(row, width=30, show="•")
+        self._loaded_user = cfg.get("username", "")  # the active account this form was filled from
+        self.ent_user.pack(**pad)
+        ctk.CTkLabel(self, text="Password", font=f_small, text_color=MUTED_TEXT, anchor="w").pack(
+            fill="x", pady=(8, 0), **pad)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", **pad)
+        self.ent_pwd = ctk.CTkEntry(row, width=240, show="•", font=f_body)
         self.ent_pwd.insert(0, get_password(cfg.get("username", "")))
         self.ent_pwd.pack(side="left", fill="x", expand=True)
-        self._pw_visible = False
+        self.show_btn = ctk.CTkButton(row, text="Show", width=54, fg_color=TILE, hover_color=DIVIDER,
+                                      text_color=TEXT, border_width=1, border_color=DIVIDER,
+                                      command=self._toggle_password)
+        self.show_btn.pack(side="left", padx=(6, 0))
 
-        def toggle_pw():
-            self._pw_visible = not self._pw_visible
-            self.ent_pwd.configure(show="" if self._pw_visible else "•")
-            btn_toggle.config(text="Hide" if self._pw_visible else "Show")
+        # ---- advanced (collapsed) ----
+        self.adv_btn = ctk.CTkButton(self, text="Advanced ▸", width=10, fg_color="transparent",
+                                     hover_color=TILE, text_color=MUTED_TEXT, font=f_small, anchor="w",
+                                     command=self._toggle_advanced)
+        self.adv_btn.pack(anchor="w", padx=10, pady=(6, 0))
+        self.adv = ctk.CTkFrame(self, fg_color="transparent")
+        ctk.CTkLabel(self.adv, text="Wi-Fi name (SSID)", font=f_small, text_color=MUTED_TEXT,
+                     anchor="w").pack(fill="x")
+        self.ent_ssid = ctk.CTkEntry(self.adv, width=300, font=f_body)
+        self.ent_ssid.insert(0, cfg.get("ssid", DEFAULT_SSID))
+        self.ent_ssid.pack()
+        ctk.CTkLabel(self.adv, text="Login URL", font=f_small, text_color=MUTED_TEXT, anchor="w").pack(
+            fill="x", pady=(6, 0))
+        self.ent_url = ctk.CTkEntry(self.adv, width=300, font=f_body)
+        self.ent_url.insert(0, cfg.get("login_url", DEFAULT_LOGIN_URL))
+        self.ent_url.pack()
+        self._adv_anchor = ctk.CTkFrame(self, fg_color="transparent", height=0)
+        self._adv_anchor.pack(fill="x")
 
-        btn_toggle = ttk.Button(row, text="Show", width=6, command=toggle_pw)
-        btn_toggle.pack(side="left", padx=(6, 0))
+        # ---- save + inline messages ----
+        save_row = ctk.CTkFrame(self, fg_color="transparent")
+        save_row.pack(fill="x", pady=(10, 0), **pad)
+        self.save_btn = ctk.CTkButton(save_row, text="Save", width=90, command=self.save_credentials)
+        self.save_btn.pack(side="left")
+        self.saved_label = ctk.CTkLabel(save_row, text="", font=f_small, text_color=LEVEL_COLORS["green"]["subtext"])
+        self.saved_label.pack(side="left", padx=8)
+        self.error_label = ctk.CTkLabel(self, text="", font=f_small, text_color=LEVEL_COLORS["red"]["subtext"],
+                                        anchor="w", wraplength=300, justify="left")
+        self.error_label.pack(fill="x", **pad)
 
-        self._dim_entry(self.ent_ssid)
-        self._dim_entry(self.ent_url)
+        # ---- instant switches ----
+        ctk.CTkFrame(self, height=1, fg_color=DIVIDER).pack(fill="x", pady=(8, 8))
+        self.sw_startup = ctk.CTkSwitch(self, text="Start with Windows", font=f_body,
+                                        command=lambda: self.set_start_with_windows(bool(self.sw_startup.get())))
+        if startup.startup_status():
+            self.sw_startup.select()
+        self.sw_startup.pack(anchor="w", **pad)
+        self.sw_minimized = ctk.CTkSwitch(self, text="Start minimized to tray", font=f_body,
+                                          command=lambda: self.set_start_minimized(bool(self.sw_minimized.get())))
+        if cfg.get("minimize_on_start", True):
+            self.sw_minimized.select()
+        self.sw_minimized.pack(anchor="w", pady=(6, 0), **pad)
 
-        autostart_default = cfg.get("auto_start_on_launch", True) or is_autostart_enabled()
-        self.auto_start_var = tk.BooleanVar(value=autostart_default)
-        chk_autostart = ttk.Checkbutton(frm, text="Start auto-login with Windows/macOS", variable=self.auto_start_var)
-        chk_autostart.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        # ---- footer ----
+        if not first_run:
+            ctk.CTkLabel(self, text=DISCLAIMER, font=ctk.CTkFont(size=10), text_color=MUTED_TEXT,
+                         wraplength=300, justify="left", anchor="w").pack(fill="x", pady=(14, 0), **pad)
+        ctk.CTkLabel(self, text=f"Made by {DEVELOPER_NAME} · v{APP_VERSION}", font=ctk.CTkFont(size=10),
+                     text_color=MUTED_TEXT, anchor="w").pack(fill="x", pady=(4, 12), **pad)
 
-        self.minimize_on_start_var = tk.BooleanVar(value=cfg.get("minimize_on_start", True))
-        chk_minimize = ttk.Checkbutton(frm, text="Start minimized to tray", variable=self.minimize_on_start_var)
-        chk_minimize.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    @property
+    def root(self):  # old callers used SettingsWindow(...).root
+        return self
 
-        btns = ttk.Frame(frm)
-        btns.grid(row=7, column=0, columnspan=2, pady=12)
-        ttk.Button(btns, text="Save", command=self.on_save).pack(side="left", padx=(0, 8))
-        ttk.Button(btns, text="Cancel", command=self.on_cancel).pack(side="left")
+    # ---- actions ----
+    def _toggle_password(self):
+        hidden = self.ent_pwd.cget("show") != ""
+        self.ent_pwd.configure(show="" if hidden else "•")
+        self.show_btn.configure(text="Hide" if hidden else "Show")
 
-        # Footer with attribution
-        footer = ttk.Frame(self.root, padding=(12, 4, 12, 8))
-        footer.pack(fill="x", side="bottom")
-        footer_label = tk.Label(
-            footer,
-            text=f"Made by {DEVELOPER_NAME}",
-            font=("Segoe UI", 8),
-            fg="#666666" if not cfg.get("dark_mode", False) else "#999999",
-            bg=self.root.cget("background")
-        )
-        footer_label.pack(side="left", anchor="w")
+    def _toggle_advanced(self):
+        if self.adv.winfo_manager():
+            self.adv.pack_forget()
+            self.adv_btn.configure(text="Advanced ▸")
+        else:
+            self.adv.pack(fill="x", padx=16, after=self.adv_btn)
+            self.adv_btn.configure(text="Advanced ▾")
 
-    def on_cancel(self):
-        try:
-            self.root.destroy()
-        except Exception:
-            pass
-
-    # Faux-disabled styling helpers
-    def _dim_style_name(self) -> str:
-        dark = load_config().get("dark_mode", False)
-        return "DimDark.TEntry" if dark else "DimLight.TEntry"
-
-    def _ensure_dim_styles(self):
-        style = ttk.Style(self.root)
-        style.configure("DimLight.TEntry", foreground="#777777", fieldbackground="#eeeeee")
-        style.configure("DimDark.TEntry", foreground="#9aa0a6", fieldbackground="#1a1a1a")
-
-    def _dim_entry(self, entry: ttk.Entry):
-        self._ensure_dim_styles()
-        entry._initial_text = entry.get()
-        entry._is_dimmed = True
-        try:
-            entry.configure(style=self._dim_style_name())
-        except tk.TclError:
-            pass
-
-        def _activate(_):
-            if getattr(entry, "_is_dimmed", False):
-                entry._is_dimmed = False
-                try:
-                    entry.configure(style="TEntry")
-                except tk.TclError:
-                    pass
-                entry.after(0, lambda: (entry.focus_set(), entry.selection_range(0, "end")))
-
-        def _maybe_redim(_):
-            text = entry.get()
-            if text == getattr(entry, "_initial_text", "") or not text.strip():
-                entry._is_dimmed = True
-                try:
-                    entry.configure(style=self._dim_style_name())
-                except tk.TclError:
-                    pass
-
-        entry.bind("<FocusIn>", _activate, add="+")
-        entry.bind("<Button-1>", _activate, add="+")
-        entry.bind("<FocusOut>", _maybe_redim, add="+")
-        self._dimmed_entries = getattr(self, "_dimmed_entries", [])
-        self._dimmed_entries.append(entry)
-
-    def on_save(self):
-        ssid = self.ent_ssid.get().strip() or DEFAULT_SSID
+    def save_credentials(self) -> bool:
         user = self.ent_user.get().strip()
         pwd = self.ent_pwd.get()
-        url = self.ent_url.get().strip() or "https://172.16.16.16/24online/servlet/E24onlineHTTPClient"
-
+        self.saved_label.configure(text="")
+        if load_config().get("username", "") != self._loaded_user:
+            # an account switch happened while this window was open; saving would undo it
+            self.error_label.configure(text="The active account changed while this window was open. "
+                                            "Close and reopen Settings.")
+            return False
         if not user or not pwd:
-            msg_error(APP_NAME, "Please enter username and password.")
-            return
-
+            self.error_label.configure(text="Enter your username and password.")
+            return False
+        try:
+            set_password(user, pwd)  # before the config write: the worker reloads on its mtime
+        except Exception:
+            self.error_label.configure(text="Couldn't save the password to Windows Credential Manager.")
+            return False
+        rename_active(load_config().get("username", ""), user)  # Settings edits the active account
         cfg = load_config()
-        cfg.update(
-            {
-                "ssid": ssid,
-                "username": user,
-                "login_url": url,
-                "first_run": False,
-                "auto_start_on_launch": bool(self.auto_start_var.get()),
-                "minimize_on_start": bool(self.minimize_on_start_var.get()),
-            }
-        )
-
+        cfg.update({
+            "username": user,
+            "ssid": self.ent_ssid.get().strip() or DEFAULT_SSID,
+            "login_url": self.ent_url.get().strip() or DEFAULT_LOGIN_URL,
+            "first_run": False,
+        })
         save_config(cfg)
-        set_password(user, pwd)
-        exe = startup.current_executable()
-        resume_target = exe if getattr(sys, "frozen", False) else None
-
-        if cfg["auto_start_on_launch"]:
-            prompt = (
-                "Administrator permission is required to update the Start-with-Windows task.\n\n"
-                "After you click Yes, Windows will show a UAC prompt—choose Yes there as well."
-            )
-            if not startup.is_admin():
-                if ask_yes_no(APP_NAME, prompt):
-                    if startup.relaunch_as_admin(resume_target=resume_target):
-                        self.on_cancel()
-                        return
-                    else:
-                        msg_error(APP_NAME, "Could not request elevation. Start-with-Windows will fall back to the Run key.")
-                        set_autostart(True, exe)
-                else:
-                    set_autostart(True, exe)
-            else:
-                # Already admin - try to create Scheduled Task first
-                if not startup.enable_startup(exe, prefer_task=True):
-                    # If task creation failed, fall back to Run key
-                    if not set_autostart(True, exe):
-                        msg_error(APP_NAME, "Could not enable start with Windows.")
-        else:
-            # Disable autostart - try to remove both task and Run key
-            prompt = (
-                "Administrator permission is required to fully remove the Start-with-Windows task.\n\n"
-                "After you click Yes, Windows will show a UAC prompt—choose Yes there as well."
-            )
-            if not startup.is_admin():
-                # Try to remove Run key first (doesn't need admin)
-                from startup import disable_startup
-                disable_startup()
-                # Check if task exists by trying to query it
-                import subprocess
-                try:
-                    result = subprocess.run(['schtasks', '/Query', '/TN', 'MDI AutoLogin'], 
-                                          capture_output=True, text=True)
-                    if result.returncode == 0:
-                        # Task exists, need admin to remove it
-                        if ask_yes_no(APP_NAME, prompt):
-                            if startup.relaunch_as_admin(resume_target=resume_target, flag="--disable-autostart"):
-                                self.on_cancel()
-                                return
-                        # User declined or elevation failed - keep checkbox enabled
-                        cfg["auto_start_on_launch"] = True
-                        save_config(cfg)
-                        self.auto_start_var.set(True)
-                except Exception:
-                    pass  # Couldn't check, assume it's removed
-            else:
-                # Already admin - can remove both
-                if not startup.disable_startup():
-                    msg_error(APP_NAME, "Could not disable start with Windows.")
-                    cfg["auto_start_on_launch"] = True
-                    save_config(cfg)
-                    self.auto_start_var.set(True)
-
+        self._loaded_user = user
         log.info("💾 Settings saved.")
-        msg_info(APP_NAME, "Settings saved.")
-        self.on_cancel()
+        self.error_label.configure(text="")
+        self.saved_label.configure(text="Saved")
+        if self.on_saved:
+            self.on_saved()
+        if self.first_run:
+            self.destroy()
+        return True
+
+    def set_start_minimized(self, value: bool) -> None:
+        cfg = load_config()
+        cfg["minimize_on_start"] = bool(value)
+        save_config(cfg)
+
+    def _remember_startup(self, enabled: bool):
+        cfg = load_config()
+        cfg["auto_start_on_launch"] = bool(enabled)
+        save_config(cfg)
+
+    def set_start_with_windows(self, wanted: bool) -> None:
+        action = startup_action(startup.startup_status(), wanted)
+        if action == "none":
+            return
+        exe = startup.current_executable()
+        resume = exe if getattr(sys, "frozen", False) else None
+        if action == "enable":
+            if startup.is_admin():
+                ok = startup.enable_startup(exe, prefer_task=True)
+            else:
+                if ask_yes_no(APP_NAME, ELEVATE_ENABLE) and startup.relaunch_as_admin(resume_target=resume):
+                    self._remember_startup(True)
+                    self.destroy()  # the elevated helper registers startup and restarts the app
+                    return
+                ok = startup.enable_startup(exe)  # per-user Run key, no admin needed
+        else:
+            ok = startup.disable_startup()
+            if not ok and not startup.is_admin() and ask_yes_no(APP_NAME, ELEVATE_DISABLE):
+                if startup.relaunch_as_admin(resume_target=resume, flag="--disable-autostart"):
+                    self._remember_startup(False)
+                    self.destroy()
+                    return
+        if ok:
+            self._remember_startup(wanted)
+            self.error_label.configure(text="")
+        else:
+            self.error_label.configure(text="Couldn't change Start with Windows.")
+            (self.sw_startup.deselect if wanted else self.sw_startup.select)()

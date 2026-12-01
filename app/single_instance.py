@@ -66,6 +66,22 @@ def _release_mutex(mutex_handle: Optional[object]):
         log.error("Failed to release mutex: %s", e)
 
 
+def _own_process_tree(current_pid: int) -> set:
+    """PIDs of this process, its ancestors and its descendants (never to be killed)."""
+    pids = {current_pid}
+    if not psutil:
+        return pids
+    try:
+        me = psutil.Process(current_pid)
+        for p in me.parents():
+            pids.add(p.pid)
+        for c in me.children(recursive=True):
+            pids.add(c.pid)
+    except Exception as e:
+        log.debug("Could not inspect own process tree: %s", e)
+    return pids
+
+
 def _find_old_instances(current_exe: str) -> list:
     """Find running instances of the app (including old versions).
     
@@ -77,15 +93,20 @@ def _find_old_instances(current_exe: str) -> list:
     current_exe_path = Path(current_exe).resolve()
     current_exe_name = current_exe_path.name.lower()
     current_pid = os.getpid()
-    
+    own_tree = _own_process_tree(current_pid)
+
     old_instances = []
-    
+
     try:
         for proc in psutil.process_iter():
             try:
                 proc_pid = proc.pid
-                if proc_pid == current_pid:
-                    continue  # Skip current process
+                if proc_pid in own_tree:
+                    # Skip ourselves AND our own launcher. A PyInstaller one-file exe
+                    # runs as two processes with the same path: a bootloader parent
+                    # and the Python child. Killing the parent orphans us and leaves
+                    # its _MEIxxxx temp folder behind on every launch.
+                    continue
                 
                 try:
                     exe_path = proc.exe()

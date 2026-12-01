@@ -1,7 +1,9 @@
 # net.py
+import html
 import platform
 import re
 import subprocess
+import threading
 import time
 import logging
 from typing import Any, Dict, List, Tuple
@@ -12,14 +14,37 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 log = logging.getLogger("mdi.net")
 
-_session = requests.Session()
-_session.headers.update(
-    {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AutoLogin",
-        "Accept": "*/*",
-        "Connection": "close",
-    }
-)
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AutoLogin",
+    "Accept": "*/*",
+    "Connection": "close",
+}
+
+
+class _ThreadLocalSession:
+    """requests.Session is not thread-safe, and the worker, the control panel's status
+    refresh and manual logins all make requests at the same time. Give each thread
+    its own Session."""
+
+    def __init__(self):
+        self._local = threading.local()
+
+    def _get(self) -> requests.Session:
+        s = getattr(self._local, "session", None)
+        if s is None:
+            s = requests.Session()
+            s.headers.update(_HEADERS)
+            self._local.session = s
+        return s
+
+    def get(self, *args, **kwargs):
+        return self._get().get(*args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        return self._get().post(*args, **kwargs)
+
+
+_session = _ThreadLocalSession()
 
 _PROBE_URL = "http://clients3.google.com/generate_204"
 SYSTEM = platform.system()
@@ -196,19 +221,44 @@ def send_login(cfg, username: str, password: str) -> bool:
 
 
 def settle_until_online(max_s: float, step: float) -> bool:
-    waited = 0.0
-    while waited < max_s:
+    """Poll until online, for at most ~max_s seconds of wall-clock time.
+
+    The old loop only counted the sleeps, not the probes. When the network is still
+    coming up, each probe can block for many seconds (DNS lookups ignore the request
+    timeout), so a "10 second" settle could stall the worker for minutes.
+    """
+    deadline = time.monotonic() + max(0.0, max_s)
+    max_checks = int(max_s / step) + 1 if step > 0 else 1
+    for i in range(max_checks):
         if online_now():
             return True
+        if i == max_checks - 1 or time.monotonic() >= deadline:
+            break
         time.sleep(step)
-        waited += step
     return False
+
+
+_ALERT_RX = re.compile(r"""alert\s*\(\s*(['"])(.*?)(?<!\\)\1""", re.I | re.S)
+
+
+def _message_text(page: str) -> str:
+    """Text a user would actually see on the portal page: visible text plus any
+    alert("...") messages. Script/style bodies are dropped so code and templates
+    (which mention words like "expired" or "blocked") cannot trigger an error pattern."""
+    if not page or not isinstance(page, str):
+        return ""
+    alerts = " ".join(m.group(2) for m in _ALERT_RX.finditer(page))
+    s = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", " ", page)
+    s = re.sub(r"(?s)<!--.*?-->", " ", s)
+    s = re.sub(r"<[^>]+>", " ", s)
+    s = html.unescape(s + " " + alerts)
+    return re.sub(r"\s+", " ", s).strip().lower()
 
 
 def analyze_login_response(cfg, http_status: int, url: str, text: str) -> Tuple[str, str]:
     if 200 <= http_status < 400:
         patterns = cfg.get("login_error_patterns") or {}
-        low = (text or "").lower()
+        low = _message_text(text or "")
         for code, rx in patterns.items():
             try:
                 if re.search(rx, low, re.I | re.M):
@@ -236,8 +286,9 @@ def login_with_diagnostics(cfg, username: str, password: str) -> Dict[str, Any]:
         )
         code, text = analyze_login_response(cfg, r.status_code, r.url, r.text)
         ok = code == "ok"
-        if code == "unknown":
-            log.info("📝 Portal page (excerpt): %s | url=%s", _excerpt(r.text), r.url)
+        if not ok:
+            # Log what the portal actually said, so a wrong classification can be spotted.
+            log.info("📝 Portal said (%s): %s | url=%s", code, _excerpt(_message_text(r.text)), r.url)
         return {"ok": ok, "http_status": r.status_code, "reason_code": code, "reason_text": text, "url": r.url}
     except Exception as e:
         log.info("❌ Error sending login POST: %s", e)

@@ -9,6 +9,23 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 
+def make_ctk_root():
+    """A hidden CustomTkinter root. Tk occasionally fails to read its own library files
+    at startup on this machine (a transient lock), so retry before skipping."""
+    import time
+    import customtkinter as ctk
+    last = None
+    for _ in range(4):
+        try:
+            r = ctk.CTk()
+            r.withdraw()
+            return r
+        except Exception as e:  # TclError, or no display
+            last = e
+            time.sleep(0.3)
+    pytest.skip(f"Tk unavailable: {last}")
+
+
 @pytest.fixture
 def temp_config_dir(monkeypatch):
     """Create a temporary directory for config files during tests"""

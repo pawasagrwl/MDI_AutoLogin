@@ -22,6 +22,15 @@ LAUNCH_AGENT_PATH = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_I
 if IS_WINDOWS:
     import winreg  # type: ignore[attr-defined]
 
+# This app starts new copies of its own exe (elevated helper for Start-with-Windows,
+# then resuming the app). In a PyInstaller one-file build a child process inherits
+# variables pointing at the parent's temporary _MEI folder and reuses it instead of
+# unpacking its own. The parent then exits and deletes that folder while the child
+# is still importing, giving random "No module named 'tkinter.constants'" crashes.
+# This tells every copy we launch to unpack into its own folder.
+if getattr(sys, "frozen", False):
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+
 
 # near the top
 if IS_WINDOWS:

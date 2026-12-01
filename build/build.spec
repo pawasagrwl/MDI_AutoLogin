@@ -46,7 +46,8 @@ a = Analysis(
     ['../app/app.py'],
     pathex=['../app'],
     binaries=[],
-    datas=tcl_tk_data + collect_data_files('certifi'),  # Include certifi's certificate bundle
+    # certifi's certificate bundle; CustomTkinter's theme JSON and fonts (not found by import analysis)
+    datas=tcl_tk_data + collect_data_files('certifi') + collect_data_files('customtkinter'),
     hiddenimports=[
         # ===== COMPREHENSIVE BUILT-IN MODULES =====
         # Core built-in modules that PyInstaller commonly misses
@@ -293,7 +294,8 @@ a = Analysis(
         collect_submodules('psutil') +
         collect_submodules('importlib_metadata') +
         collect_submodules('zipp') +
-        collect_submodules('packaging')
+        collect_submodules('packaging') +
+        collect_submodules('customtkinter') + ['darkdetect']
     ),
     hookspath=[],
     hooksconfig={},

@@ -84,3 +84,6 @@ pyrightconfig.json
 *.msix
 *.msm
 *.msp
+
+# ===== Agent scratch (plan ledgers) =====
+.superpowers/

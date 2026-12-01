@@ -9,6 +9,7 @@ pystray>=0.19.5
 pillow>=11.3.0
 six>=1.17.0  # Required by pystray
 psutil>=5.9.0  # Required for single-instance enforcement and old version cleanup
+customtkinter==5.2.2  # UI toolkit; pinned (6.x is a new major, unverified)
 
 # Build tool
 pyinstaller>=6.16.0
